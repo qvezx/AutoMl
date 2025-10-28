@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AutoML Trainer</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; }
+        input, button { padding: 8px 12px; margin: 5px 0; }
+        .preview { overflow-x: auto; margin: 20px 0; }
+        table { border-collapse: collapse; width: 100%; }
+        td, th { border: 1px solid #ddd; padding: 8px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AutoML Model Trainer</h1>
+        
+        <div class="form-group">
+            <label>Upload CSV Dataset:</label>
+            <input type="file" id="fileInput" accept=".csv">
+            <button onclick="uploadFile()">Upload</button>
+        </div>
+
+        <div id="uploadStatus"></div>
+
+        <div id="trainSection" style="display:none;">
+            <h3>Train Model</h3>
+            <div class="form-group">
+                <label>Target Column:</label>
+                <select id="targetColumn"></select>
+            </div>
+            <div class="form-group">
+                <label>Time Limit (seconds):</label>
+                <input type="number" id="timeLimit" value="30" min="10">
+            </div>
+            <button onclick="trainModel()">Train Model</button>
+        </div>
+
+        <div id="results" style="display:none;"></div>
+    </div>
+
+    <script>
+        let currentFilename = '';
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const statusDiv = document.getElementById('uploadStatus');
+            
+            if (!fileInput.files[0]) {
+                statusDiv.innerHTML = '<p style="color: red">Please select a file</p>';
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+                
+                if (response.ok) {
+                    currentFilename = fileInput.files[0].name;
+                    statusDiv.innerHTML = `<p>File uploaded successfully! Shape: ${data.shape[0]} rows, ${data.shape[1]} columns</p>`;
+                    showPreview(data.preview);
+                    populateColumns(data.columns);
+                    document.getElementById('trainSection').style.display = 'block';
+                } else {
+                    statusDiv.innerHTML = `<p style="color: red">Error: ${data.error}</p>`;
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<p style="color: red">Upload failed: ${error}</p>`;
+            }
+        }
+
+        function showPreview(preview) {
+            const table = document.createElement('table');
+            const headers = Object.keys(preview);
+            const rows = Object.values(preview)[0];
+            
+            let html = '<tr>';
+            headers.forEach(h => html += `<th>${h}</th>`);
+            html += '</tr>';
+            
+            for (let i = 0; i < Object.keys(rows).length; i++) {
+                html += '<tr>';
+                headers.forEach(h => html += `<td>${preview[h][i]}</td>`);
+                html += '</tr>';
+            }
+            
+            table.innerHTML = html;
+            document.getElementById('uploadStatus').appendChild(table);
+        }
+
+        function populateColumns(columns) {
+            const select = document.getElementById('targetColumn');
+            select.innerHTML = '';
+            columns.forEach(col => {
+                const option = document.createElement('option');
+                option.value = col;
+                option.textContent = col;
+                select.appendChild(option);
+            });
+        }
+
+        async function trainModel() {
+            const target = document.getElementById('targetColumn').value;
+            const timeLimit = document.getElementById('timeLimit').value;
+
+            const response = await fetch('/train', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    filename: currentFilename,
+                    target: target,
+                    time_limit: parseInt(timeLimit)
+                })
+            });
+
+            const results = await response.json();
+            displayResults(results);
+        }
+
+        function displayResults(results) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = `
+                <h3>Training Results</h3>
+                <p><strong>Best Model:</strong> ${results.best_model}</p>
+                <p><strong>Best Score:</strong> ${results.best_score}</p>
+                <p><strong>Test Score:</strong> ${results.test_score}</p>
+                <details>
+                    <summary>Best Configuration</summary>
+                    <pre>${JSON.stringify(results.best_config, null, 2)}</pre>
+                </details>
+            `;
+        }
+    </script>
+</body>
+</html>
